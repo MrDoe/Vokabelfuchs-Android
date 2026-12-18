@@ -7,8 +7,9 @@ wird mit der **Tastatur** oder **Handschrift** (Apple Pencil, anderer Stift, Mau
 geschrieben. Die KI-Prüfung der Handschrift ist optional – danach entscheidet das Kind selbst mit
 „Gewusst / Noch üben".
 
-Alles läuft offline-first im Browser (IndexedDB + localStorage), es gibt keinen Server und keine
-Cloud. Der einzige Netzwerkzugriff ist der optional konfigurierte OpenAI-kompatible KI-Anbieter.
+Alles läuft offline-first im Browser bzw. in der Android-App (IndexedDB + localStorage), es gibt
+keinen Server und keine Cloud. Der einzige Netzwerkzugriff ist der optional konfigurierte
+OpenAI-kompatible KI-Anbieter.
 
 ## Funktionen
 
@@ -27,13 +28,18 @@ Cloud. Der einzige Netzwerkzugriff ist der optional konfigurierte OpenAI-kompati
 - **Einstellungen** (PIN-geschützt): Schriftgröße, Bewegungen reduzieren, PIN ändern, Lerndaten
   als JSON exportieren/wiederherstellen und Lerndaten löschen.
 - **PWA**: Manifest, Service Worker und Icons für Installation auf iPad/Desktop.
+- **Android-App**: Capacitor-Projekt unter `android/` mit Kamera-/Dateiauswahl, Teilen-Export der
+  Sicherung und direktem nativen Netzwerk (ohne lokalen Proxy).
 - **Datenschutz**: Fotos verlassen das Gerät nur für den Scan an den konfigurierten Anbieter und
-  werden nie in IndexedDB gespeichert. Schlüssel liegen lokal im Browser.
+  werden nie in IndexedDB gespeichert. Schlüssel liegen lokal auf dem Gerät.
 
 ## Voraussetzungen
 
-- Node.js **22 LTS** empfohlen (unterstützt werden `^20.19.0` oder `>=22.12.0`)
+- Node.js **22 LTS** empfohlen (unterstützt werden `^20.19.0` oder `>=22.12.0`) – für die
+  Android-CLI wird Node `>=22` benötigt
 - Ein moderner Browser; für PWA-Installation und Service Worker wird HTTPS benötigt
+- Für die Android-App: JDK 21, Android SDK mit Plattform 36 und Build-Tools (z. B. über Android
+  Studio) sowie `ANDROID_HOME` bzw. `android/local.properties`
 
 ## Schnellstart ohne KI
 
@@ -55,6 +61,42 @@ npm run dev:lan
 Der Befehl startet Vite auf allen Netzwerkschnittstellen, gibt lokale und LAN-Adressen aus und
 beendet sich mit Strg+C sauber. Auf dem iPad die angezeigte `http://<LAN-IP>:5173` öffnen. Für
 PWA-Installation/Service Worker braucht es HTTPS.
+
+## Android-App
+
+Die Android-Version ist ein Capacitor-8-Projekt im Ordner `android/`. Die Web-App wird beim Sync
+nach `android/app/src/main/assets/public` kopiert und in einer WebView ausgeführt.
+
+```bash
+npm run android:sync   # Web-Build + cap sync android
+npm run android:build  # Debug-APK bauen
+npm run android:run    # auf angeschlossenem Gerät/Emulator installieren und starten
+npm run android:open   # Android-Projekt in Android Studio öffnen
+```
+
+Das Debug-APK liegt danach unter `android/app/build/outputs/apk/debug/app-debug.apk` und lässt
+sich mit `adb install -r android/app/build/outputs/apk/debug/app-debug.apk` installieren. Das
+Debug-APK ist nur zum Testen gedacht; für eine Veröffentlichung braucht es einen eigenen
+Release-Keystore und einen Release-Build (`node scripts/android.mjs assembleRelease` nach
+Signatur-Konfiguration in `android/app/build.gradle`).
+
+Auf Android gilt:
+
+- **Kein lokaler Proxy**: Die Presets **OpenCode** und **NVIDIA NIM** sprechen die Gateways direkt
+  an. `CapacitorHttp` übernimmt Anfragen nativ und umgeht damit CORS; für OpenCode wird der
+  System-One-Pfad automatisch auf `/inference/systemone/v1/systemone` abgebildet. Im Web bleiben die
+  Presets beim Proxy unter `/opencode/v1`.
+- **Eigene Schlüssel**: In der Android-App trägst du den OpenCode- bzw. NVIDIA-Schlüssel direkt im
+  Anbieter ein. `.env` und `scripts/opencode-proxy.mjs` werden nur vom Browser-/LAN-Betrieb genutzt.
+- **LAN-Anbieter**: `http://192.168.x.x:…` (Ollama, LM Studio) funktioniert, weil Klartextverkehr
+  in `capacitor.config.ts` erlaubt ist. `localhost` zeigt auf dem Smartphone auf das Gerät selbst.
+- **Kamera & Dateien**: Foto aufnehmen/auswählen nutzt die System-Kamera und den Dateiauswahl-Dialog
+  über die vorhandenen Datei-Inputs. Sicherungen werden über das Android-Teilen-Menü gespeichert
+  oder versendet; der Import läuft über die JSON-Dateiauswahl.
+- **Systemleisten & Zurück**: `SystemBars` verwaltet Safe Areas und helle Statusleisten-Symbole.
+  Die Zurück-Taste führt von anderen Bereichen zur Übungsansicht und beendet die App von dort.
+- **Kein Service Worker**: In der nativen App wird kein PWA-Service-Worker registriert; die
+  Web-Assets liegen ohnehin lokal im APK. Lerndaten bleiben in IndexedDB der WebView.
 
 ## KI einrichten (optional)
 
@@ -105,6 +147,10 @@ npm test              # Vitest
 npm run lint          # ESLint
 npm run typecheck     # tsc --noEmit
 npm run check         # Typecheck + Lint + Tests
+npm run android:sync  # Web-Build + Capacitor-Sync
+npm run android:build # Debug-APK bauen
+npm run android:run   # Android-App auf Gerät/Emulator starten
+npm run android:open  # Android-Projekt in Android Studio öffnen
 ```
 
 ## Technik
@@ -117,6 +163,7 @@ npm run check         # Typecheck + Lint + Tests
 | Dexie 4 (IndexedDB) | Vokabeln, getippte/handschriftliche Antworten, KI-Anbieter |
 | Zod 4 | Validierung der KI-Antworten |
 | vite-plugin-pwa | Manifest und Service Worker |
+| Capacitor 8 (`core`, `android`, `app`, `filesystem`, `share`) | Android-App, Zurück-Taste, Backup-Teilen, natives HTTP |
 | Vitest | Tests |
 
 ### Daten und Zuverlässigkeit
@@ -133,14 +180,17 @@ npm run check         # Typecheck + Lint + Tests
 ### Projektstruktur
 
 ```
-scripts/            OpenCode-Proxy, LAN-Start und .env-Lader
+android/            Capacitor-Android-Projekt (Icons, Splash, Manifest, Ressourcen)
+capacitor.config.ts App-ID, WebDir, CapacitorHttp, SystemBars, Cleartext
+scripts/            OpenCode-Proxy, LAN-Start, Android-Gradle-Wrapper und .env-Lader
 src/
   components/       AppShell, Fehlergrenze, PIN-Gate, UI-Primitives
   features/
-    ai/              Client, Entscheidungsdienst, JSON-Extraktion, OpenCode-Migration
+    ai/              Client, HTTP-Timeout, Provider-Presets, Entscheidungsdienst, JSON-Extraktion, OpenCode-Migration
+    backup/          Sicherung erstellen/prüfen, Browser-Download und natives Teilen
     pencil/          Handschrift-Canvas (GapInk) und Zeichenlogik
     settings/        Zustand-Store und Lehrer-Sitzung
     vocab/           Scan, Schema, Prompt, Sets, Repository, Prüfung, Tastatur-/Tintenfeld
-  lib/               Typen, Dexie, Router, Hooks, Textlogik, cx
+  lib/               Typen, Dexie, Router, Hooks, Textlogik, natives Back-Button-Setup, cx
   screens/           Vokabeltrainer, Einstellungen, Lehrerbereich
 ```

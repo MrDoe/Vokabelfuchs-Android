@@ -8,11 +8,21 @@ import './index.css'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { registerSW } from 'virtual:pwa-register'
+import { Capacitor } from '@capacitor/core'
 import { App } from './App'
 import { AppErrorBoundary } from './components/AppErrorBoundary'
 import { migrateOpenCodeProviders } from './features/ai/opencode'
 
-registerSW({ immediate: true })
+if (Capacitor.isNativePlatform()) {
+  // The native shell has no service worker; wire up the Android back button.
+  void import('./lib/native')
+    .then(({ initNativeShell }) => initNativeShell())
+    .catch((error: unknown) => {
+      console.error('Nativer App-Start konnte nicht initialisiert werden.', error)
+    })
+} else {
+  registerSW({ immediate: true })
+}
 
 const container = document.getElementById('root')
 if (!container) throw new Error('Root-Element #root fehlt in index.html.')

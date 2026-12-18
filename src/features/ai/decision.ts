@@ -1,9 +1,11 @@
 import type { ProviderProfile } from '../../lib/types'
 import { AiError, normalizeBaseURL, type ChatContentPart } from './client'
+import { fetchWithTimeout } from './http'
 
 /**
  * Typed decisions via OpenCode Console System One (Jev). The app reaches it
- * through the same OpenCode proxy as chat completions, at `<baseURL>/systemone`.
+ * through the same OpenCode proxy as chat completions, at `<baseURL>/systemone`,
+ * or directly at the OpenCode Console System One endpoint on Android.
  * This is a hint for the teacher, never an automatic grade.
  */
 export type DecisionType = 'noul' | 'choice' | 'score'
@@ -34,30 +36,43 @@ export interface DecisionOptions {
   timeoutMs?: number
 }
 
+/**
+ * Resolve the System One endpoint for a provider profile. Proxy and generic
+ * gateways serve it below the configured base URL; a direct OpenCode gateway
+ * (`…/inference/…/openai/v1`) uses OpenCode's dedicated System One path.
+ */
+export function systemOneURL(baseURL: string): string {
+  const base = normalizeBaseURL(baseURL)
+  const url = new URL(base)
+  if (url.hostname === 'opencode.ai' && url.pathname.includes('/inference/')) {
+    return new URL('/inference/systemone/v1/systemone', url.origin).toString()
+  }
+  return `${base}/systemone`
+}
+
 export async function systemOneDecision(
   profile: ProviderProfile,
   state: string | ChatContentPart[],
   questions: Record<string, DecisionQuestion>,
   options: DecisionOptions = {},
 ): Promise<DecisionReply> {
-  const base = normalizeBaseURL(profile.baseURL)
-  const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 30_000)
-
   try {
-    const response = await fetch(`${base}/systemone`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(profile.apiKey.trim() ? { Authorization: `Bearer ${profile.apiKey.trim()}` } : {}),
+    const response = await fetchWithTimeout(
+      systemOneURL(profile.baseURL),
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(profile.apiKey.trim() ? { Authorization: `Bearer ${profile.apiKey.trim()}` } : {}),
+        },
+        body: JSON.stringify({
+          model: options.model ?? 'jev-1.13-free',
+          state,
+          questions,
+        }),
       },
-      body: JSON.stringify({
-        model: options.model ?? 'jev-1.13-free',
-        state,
-        questions,
-      }),
-      signal: controller.signal,
-    })
+      options.timeoutMs ?? 30_000,
+    )
     if (!response.ok) {
       const detail = await response.text().catch(() => '')
       throw new AiError(
@@ -94,8 +109,6 @@ export async function systemOneDecision(
       undefined,
       'network',
     )
-  } finally {
-    clearTimeout(timeout)
   }
 }
 

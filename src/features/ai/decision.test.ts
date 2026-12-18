@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ProviderProfile } from '../../lib/types'
-import { decisionVerdict, systemOneDecision } from './decision'
+import { decisionVerdict, systemOneDecision, systemOneURL } from './decision'
 
 const profile: ProviderProfile = {
   id: 'p1',
@@ -51,6 +51,26 @@ describe('systemOneDecision', () => {
     await expect(
       systemOneDecision(profile, 'x', { q: { type: 'noul', instructions: '?' } }),
     ).rejects.toMatchObject({ code: 'http', status: 400 })
+  })
+})
+
+describe('systemOneURL', () => {
+  it('keeps the proxy path below the configured base URL', () => {
+    expect(systemOneURL('https://raspberrypi.local:8443/opencode/v1')).toBe(
+      'https://raspberrypi.local:8443/opencode/v1/systemone',
+    )
+    expect(systemOneURL('https://api.example.com/v1')).toBe(
+      'https://api.example.com/v1/systemone',
+    )
+  })
+
+  it('maps direct OpenCode gateways to the Console System One endpoint', () => {
+    expect(systemOneURL('https://opencode.ai/inference/openai/v1')).toBe(
+      'https://opencode.ai/inference/systemone/v1/systemone',
+    )
+    expect(systemOneURL('https://opencode.ai/inference/go/openai/v1')).toBe(
+      'https://opencode.ai/inference/systemone/v1/systemone',
+    )
   })
 })
 

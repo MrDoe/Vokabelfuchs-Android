@@ -1,4 +1,5 @@
 import type { ProviderProfile } from '../../lib/types'
+import { fetchWithTimeout } from './http'
 
 /** Machine-readable reason, used to decide whether a retry can help. */
 export type AiErrorCode = 'truncated' | 'empty' | 'json' | 'http' | 'network' | 'timeout'
@@ -144,17 +145,15 @@ async function requestChatCompletion(
 ): Promise<ChatReply> {
   const base = normalizeBaseURL(profile.baseURL)
   if (!profile.model.trim()) throw new AiError('Bitte ein Modell eintragen.')
-  const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 120_000)
-
-  try {
-    const selectedParam = outputTokenParamFor(profile)
-    const alternateParam = selectedParam === 'max_tokens' ? 'max_completion_tokens' : 'max_tokens'
-    const send = (param: typeof selectedParam) =>
-      fetch(`${base}/chat/completions`, {
+  const timeoutMs = options.timeoutMs ?? 120_000
+  const selectedParam = outputTokenParamFor(profile)
+  const alternateParam = selectedParam === 'max_tokens' ? 'max_completion_tokens' : 'max_tokens'
+  const send = (param: typeof selectedParam) =>
+    fetchWithTimeout(
+      `${base}/chat/completions`,
+      {
         method: 'POST',
         headers: headersFor(profile),
-        signal: controller.signal,
         body: JSON.stringify({
           model: profile.model,
           messages,
@@ -166,65 +165,58 @@ async function requestChatCompletion(
             ? { reasoning_effort: profile.reasoningEffort }
             : {}),
         }),
-      })
+      },
+      timeoutMs,
+    )
 
-    let response: Response
-    let detailOverride: string | undefined
-    try {
-      response = await send(selectedParam)
-      // Some gateways only accept one of the two output-token field names.
-      // A 400 is cheap to retry with the alternate name; anything else is a
-      // real error and falls through to the normal status handling below.
-      if (response.status === 400 && options.maxTokens != null) {
-        detailOverride = await readError(response)
-        response = await send(alternateParam)
-        detailOverride = undefined
-      }
-    } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') {
-        throw new AiError(
-          'Der Anbieter hat zu lange nicht geantwortet. Bitte später erneut versuchen.',
-          undefined,
-          undefined,
-          'timeout',
-        )
-      }
+  let response: Response
+  let detailOverride: string | undefined
+  try {
+    response = await send(selectedParam)
+    // Some gateways only accept one of the two output-token field names.
+    // A 400 is cheap to retry with the alternate name; anything else is a
+    // real error and falls through to the normal status handling below.
+    if (response.status === 400 && options.maxTokens != null) {
+      detailOverride = await readError(response)
+      response = await send(alternateParam)
+      detailOverride = undefined
+    }
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
       throw new AiError(
-        'Der Anbieter ist nicht erreichbar. Prüfe Base-URL und Internetverbindung.',
-        error instanceof Error ? error.message : undefined,
+        'Der Anbieter hat zu lange nicht geantwortet. Bitte später erneut versuchen.',
         undefined,
-        'network',
+        undefined,
+        'timeout',
       )
     }
+    throw new AiError(
+      'Der Anbieter ist nicht erreichbar. Prüfe Base-URL und Internetverbindung.',
+      error instanceof Error ? error.message : undefined,
+      undefined,
+      'network',
+    )
+  }
 
-    if (!response.ok) {
-      const detail = detailOverride ?? (await readError(response))
-      const status = response.status
-      const retryAfterMs = parseRetryAfter(response.headers?.get?.('retry-after') ?? null)
-      if (status === 401 || status === 403) {
-        throw new AiError('Der API-Schlüssel wurde abgelehnt.', detail, undefined, 'http', status)
-      }
-      if (status === 404) {
-        throw new AiError(
-          'Der Endpunkt wurde nicht gefunden. Prüfe die Base-URL und das Modell.',
-          detail,
-          undefined,
-          'http',
-          status,
-        )
-      }
-      if (status === 429) {
-        throw new AiError(
-          'Das Anfrage-Limit ist erreicht. Bitte kurz warten.',
-          detail,
-          undefined,
-          'http',
-          status,
-          retryAfterMs,
-        )
-      }
+  if (!response.ok) {
+    const detail = detailOverride ?? (await readError(response))
+    const status = response.status
+    const retryAfterMs = parseRetryAfter(response.headers?.get?.('retry-after') ?? null)
+    if (status === 401 || status === 403) {
+      throw new AiError('Der API-Schlüssel wurde abgelehnt.', detail, undefined, 'http', status)
+    }
+    if (status === 404) {
       throw new AiError(
-        `Der Anbieter antwortet mit HTTP ${status}.`,
+        'Der Endpunkt wurde nicht gefunden. Prüfe die Base-URL und das Modell.',
+        detail,
+        undefined,
+        'http',
+        status,
+      )
+    }
+    if (status === 429) {
+      throw new AiError(
+        'Das Anfrage-Limit ist erreicht. Bitte kurz warten.',
         detail,
         undefined,
         'http',
@@ -232,84 +224,90 @@ async function requestChatCompletion(
         retryAfterMs,
       )
     }
-
-    let data: unknown
-    try {
-      data = await response.json()
-    } catch {
-      throw new AiError('Die Antwort des Anbieters war kein gültiges JSON.', undefined, undefined, 'json')
-    }
-
-    const payload = data as {
-      choices?: Array<{
-        message?: { content?: unknown; reasoning_content?: unknown }
-        text?: string
-        finish_reason?: unknown
-      }>
-      usage?: {
-        completion_tokens?: number
-        output_tokens?: number
-        completion_tokens_details?: { reasoning_tokens?: number }
-        output_tokens_details?: { reasoning_tokens?: number }
-        reasoning_tokens?: number
-      }
-    }
-    const choices = payload.choices
-    const completionTokens =
-      typeof payload.usage?.completion_tokens === 'number'
-        ? payload.usage.completion_tokens
-        : typeof payload.usage?.output_tokens === 'number'
-          ? payload.usage.output_tokens
-          : undefined
-    const reasoningRaw =
-      payload.usage?.completion_tokens_details?.reasoning_tokens ??
-      payload.usage?.output_tokens_details?.reasoning_tokens ??
-      payload.usage?.reasoning_tokens
-    const reasoningTokens = typeof reasoningRaw === 'number' ? reasoningRaw : undefined
-    const choice = choices?.[0]
-    const content = choice?.message?.content
-    let text = ''
-    if (typeof content === 'string') {
-      text = content
-    } else if (Array.isArray(content)) {
-      text = content
-        .map((part) => {
-          if (typeof part === 'string') return part
-          if (part && typeof part === 'object' && 'text' in part) return String(part.text)
-          return ''
-        })
-        .join('')
-    } else if (typeof choice?.text === 'string') {
-      text = choice.text
-    }
-
-    const finishReason = typeof choice?.finish_reason === 'string' ? choice.finish_reason : undefined
-    const reasoningValue = choice?.message?.reasoning_content
-    const reasoning =
-      typeof reasoningValue === 'string' && reasoningValue.trim()
-        ? reasoningValue.slice(0, 2000)
-        : undefined
-    // Reasoning models can leave `content` empty while the answer
-    // sits in `reasoning_content`. Use it as a fallback before giving up — but
-    // not when the budget ran out, because then it only contains partial thoughts.
-    if (!text.trim() && finishReason !== 'length' && typeof reasoningValue === 'string') {
-      text = reasoningValue
-    }
-
-    if (!text.trim()) {
-      throw new AiError(
-        finishReason === 'length'
-          ? 'Die KI hat das Token-Limit erreicht, bevor eine Antwort entstand.'
-          : 'Der Anbieter hat eine leere Antwort geliefert.',
-        undefined,
-        undefined,
-        finishReason === 'length' ? 'truncated' : 'empty',
-      )
-    }
-    return { text: text.trim(), finishReason, reasoning, completionTokens, reasoningTokens }
-  } finally {
-    clearTimeout(timeout)
+    throw new AiError(
+      `Der Anbieter antwortet mit HTTP ${status}.`,
+      detail,
+      undefined,
+      'http',
+      status,
+      retryAfterMs,
+    )
   }
+
+  let data: unknown
+  try {
+    data = await response.json()
+  } catch {
+    throw new AiError('Die Antwort des Anbieters war kein gültiges JSON.', undefined, undefined, 'json')
+  }
+
+  const payload = data as {
+    choices?: Array<{
+      message?: { content?: unknown; reasoning_content?: unknown }
+      text?: string
+      finish_reason?: unknown
+    }>
+    usage?: {
+      completion_tokens?: number
+      output_tokens?: number
+      completion_tokens_details?: { reasoning_tokens?: number }
+      output_tokens_details?: { reasoning_tokens?: number }
+      reasoning_tokens?: number
+    }
+  }
+  const choices = payload.choices
+  const completionTokens =
+    typeof payload.usage?.completion_tokens === 'number'
+      ? payload.usage.completion_tokens
+      : typeof payload.usage?.output_tokens === 'number'
+        ? payload.usage.output_tokens
+        : undefined
+  const reasoningRaw =
+    payload.usage?.completion_tokens_details?.reasoning_tokens ??
+    payload.usage?.output_tokens_details?.reasoning_tokens ??
+    payload.usage?.reasoning_tokens
+  const reasoningTokens = typeof reasoningRaw === 'number' ? reasoningRaw : undefined
+  const choice = choices?.[0]
+  const content = choice?.message?.content
+  let text = ''
+  if (typeof content === 'string') {
+    text = content
+  } else if (Array.isArray(content)) {
+    text = content
+      .map((part) => {
+        if (typeof part === 'string') return part
+        if (part && typeof part === 'object' && 'text' in part) return String(part.text)
+        return ''
+      })
+      .join('')
+  } else if (typeof choice?.text === 'string') {
+    text = choice.text
+  }
+
+  const finishReason = typeof choice?.finish_reason === 'string' ? choice.finish_reason : undefined
+  const reasoningValue = choice?.message?.reasoning_content
+  const reasoning =
+    typeof reasoningValue === 'string' && reasoningValue.trim()
+      ? reasoningValue.slice(0, 2000)
+      : undefined
+  // Reasoning models can leave `content` empty while the answer
+  // sits in `reasoning_content`. Use it as a fallback before giving up — but
+  // not when the budget ran out, because then it only contains partial thoughts.
+  if (!text.trim() && finishReason !== 'length' && typeof reasoningValue === 'string') {
+    text = reasoningValue
+  }
+
+  if (!text.trim()) {
+    throw new AiError(
+      finishReason === 'length'
+        ? 'Die KI hat das Token-Limit erreicht, bevor eine Antwort entstand.'
+        : 'Der Anbieter hat eine leere Antwort geliefert.',
+      undefined,
+      undefined,
+      finishReason === 'length' ? 'truncated' : 'empty',
+    )
+  }
+  return { text: text.trim(), finishReason, reasoning, completionTokens, reasoningTokens }
 }
 
 /**
@@ -355,13 +353,8 @@ export async function testConnection(
     return { ok: false, message: error instanceof Error ? error.message : 'Ungültige URL.' }
   }
 
-  const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 25_000)
   try {
-    const response = await fetch(`${base}/models`, {
-      headers: headersFor(profile),
-      signal: controller.signal,
-    })
+    const response = await fetchWithTimeout(`${base}/models`, { headers: headersFor(profile) }, 25_000)
     if (response.ok) {
       const data = (await response.json()) as { data?: Array<{ id?: string }> }
       const ids = Array.isArray(data.data)
@@ -398,7 +391,5 @@ export async function testConnection(
       ok: false,
       message: error instanceof Error ? error.message : 'Unbekannter Verbindungsfehler.',
     }
-  } finally {
-    clearTimeout(timeout)
   }
 }

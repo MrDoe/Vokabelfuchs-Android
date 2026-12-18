@@ -8,6 +8,7 @@ import {
   Star,
   Trash,
 } from '@phosphor-icons/react'
+import { Capacitor } from '@capacitor/core'
 import { useState, type FormEvent } from 'react'
 import { InlineNote, Modal } from '../../components/ui'
 import { cx } from '../../lib/cx'
@@ -16,6 +17,7 @@ import { useProviders } from '../../lib/hooks'
 import { newId } from '../../lib/text'
 import type { ProviderProfile } from '../../lib/types'
 import { testConnection } from '../../features/ai/client'
+import { providerPresets } from '../../features/ai/presets'
 import { useSettings } from '../../features/settings/store'
 
 interface Draft {
@@ -48,62 +50,11 @@ const EMPTY: Draft = {
   outputTokenParam: '',
 }
 
-const PRESETS: Array<{ label: string; draft: Partial<Draft>; note: string; localProxy?: boolean }> = [
-  {
-    label: 'OpenAI',
-    draft: { name: 'OpenAI', baseURL: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
-    note: 'API-Key von platform.openai.com',
-  },
-  {
-    label: 'OpenRouter',
-    draft: { name: 'OpenRouter', baseURL: 'https://openrouter.ai/api/v1', model: 'openai/gpt-4o-mini' },
-    note: 'Viele Modelle mit einem Schlüssel',
-  },
-  {
-    label: 'Groq',
-    draft: { name: 'Groq', baseURL: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
-    note: 'Sehr schnell, großzügiges Kontingent',
-  },
-  {
-    label: 'Ollama (Mac/PC im LAN)',
-    draft: { name: 'Ollama', baseURL: 'http://192.168.1.10:11434/v1', model: 'llama3.1', apiKey: 'ollama' },
-    note: 'IP des Rechners eintragen – nicht localhost',
-  },
-  {
-    label: 'LM Studio',
-    draft: { name: 'LM Studio', baseURL: 'http://192.168.1.10:1234/v1', model: 'local-model', apiKey: 'lmstudio' },
-    note: 'Server im LAN starten und IP eintragen',
-  },
-  {
-    label: 'OpenCode',
-    draft: {
-      name: 'OpenCode',
-      baseURL: 'http://localhost:8081/v1',
-      model: 'hy4-flash-free',
-      reasoningEffort: 'high',
-      apiKey: 'sk-vokabelfuchs-local',
-      decisionEnabled: true,
-    },
-    note: 'Allgemeiner OpenCode-Proxy mit konfigurierbarem Upstream; Base-URL ist /opencode/v1 derselben Origin',
-    localProxy: true,
-  },
-  {
-    label: 'NVIDIA (lokaler Proxy)',
-    draft: {
-      name: 'NVIDIA NIM',
-      baseURL: 'http://localhost:8081/v1',
-      model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-      apiKey: 'sk-vokabelfuchs-local',
-      decisionEnabled: false,
-    },
-    note: 'NVIDIA-API hat keine CORS-Header → nur über lokalen Proxy. .env: OPENCODE_API_KEY=nvapi-… und OPENCODE_BASE=https://integrate.api.nvidia.com/v1 setzen, dann dev:lan starten.',
-    localProxy: true,
-  },
-]
-
 export function AiTab() {
   const providers = useProviders()
   const settings = useSettings()
+  const nativePlatform = Capacitor.isNativePlatform()
+  const presets = providerPresets(nativePlatform)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [saving, setSaving] = useState(false)
   const [testingId, setTestingId] = useState<string | null>(null)
@@ -288,7 +239,7 @@ export function AiTab() {
         </div>
 
         <div className="mt-4 flex flex-wrap gap-2">
-          {PRESETS.map((preset) => (
+          {presets.map((preset) => (
             <button
               key={preset.label}
               type="button"
@@ -299,7 +250,7 @@ export function AiTab() {
                 // Same-origin: Caddy (Pi) bzw. der Vite-Proxy (Dev) leitet
                 // /opencode an den lokalen OpenCode-Proxy weiter. So funktioniert
                 // der Preset auf PC und iPad, ohne Host oder Port zu raten.
-                if (preset.localProxy) next.baseURL = `${window.location.origin}/opencode/v1`
+                if (preset.useOriginProxy) next.baseURL = `${window.location.origin}/opencode/v1`
                 setDraft(next)
               }}
             >
@@ -401,9 +352,9 @@ export function AiTab() {
       <div className="clay-soft flex items-start gap-2 p-4 text-xs leading-relaxed text-muted">
         <Plugs size={18} className="mt-0.5 shrink-0 text-primary" />
         <p>
-          Auf dem iPad muss die Adresse eines Rechners im selben WLAN stehen (z. B. http://192.168.1.10:11434/v1).
-          „localhost“ würde auf das iPad selbst zeigen. Bei Anbietern mit CORS-Sperre (manche Gateways) hilft
-          nur ein Anbieter, der Browser-Anfragen erlaubt.
+          {nativePlatform
+            ? 'Auf dem Smartphone oder Tablet muss die Adresse eines Rechners im selben WLAN stehen (z. B. http://192.168.1.10:11434/v1). „localhost“ würde auf das Gerät selbst zeigen. Die Android-App umgeht CORS nativ und erlaubt HTTP im lokalen Netz.'
+            : 'Auf dem iPad muss die Adresse eines Rechners im selben WLAN stehen (z. B. http://192.168.1.10:11434/v1). „localhost“ würde auf das iPad selbst zeigen. Bei Anbietern mit CORS-Sperre (manche Gateways) hilft nur ein Anbieter, der Browser-Anfragen erlaubt.'}
         </p>
       </div>
 

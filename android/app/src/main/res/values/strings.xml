@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Vokabelfuchs</string>
+    <string name="title_activity_main">Vokabelfuchs</string>
+    <string name="package_name">de.vokabelfuchs.app</string>
+    <string name="custom_url_scheme">de.vokabelfuchs.app</string>
+</resources>

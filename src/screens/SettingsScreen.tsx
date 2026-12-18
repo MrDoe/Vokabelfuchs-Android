@@ -4,11 +4,11 @@ import { PinGate } from '../components/PinGate'
 import { isTeacherUnlocked } from '../features/settings/session'
 import {
   createBackup,
-  downloadBackup,
   readBackupFile,
   restoreBackup,
   type VokabelfuchsBackup,
 } from '../features/backup/backup'
+import { exportBackupFile } from '../features/backup/exportBackup'
 import { InlineNote, Modal, Segmented } from '../components/ui'
 import { clearLearningData } from '../lib/db'
 import { useSettings } from '../features/settings/store'
@@ -116,10 +116,14 @@ export function SettingsScreen() {
     setBackupMessage(null)
     try {
       const backup = await createBackup()
-      downloadBackup(backup)
+      const result = await exportBackupFile(backup)
+      if (result === 'cancelled') return
       setBackupMessage({
         tone: 'success',
-        text: `Sicherung mit ${backup.vocab.length} Vokabeln und ${backup.answers.length} Antworten wurde heruntergeladen.`,
+        text:
+          result === 'share'
+            ? `Sicherung mit ${backup.vocab.length} Vokabeln und ${backup.answers.length} Antworten wurde zum Speichern oder Teilen bereitgestellt.`
+            : `Sicherung mit ${backup.vocab.length} Vokabeln und ${backup.answers.length} Antworten wurde heruntergeladen.`,
       })
     } catch (cause) {
       console.error('Sicherung konnte nicht erstellt werden.', cause)
@@ -201,7 +205,7 @@ export function SettingsScreen() {
         <p className="text-xs font-bold uppercase tracking-widest text-primary">Für Eltern und Lehrkräfte</p>
         <h1 className="mt-1 text-3xl font-extrabold">Einstellungen</h1>
         <p className="mt-1 text-sm text-ink-soft">
-          Einstellungen werden nur lokal in diesem Browser gespeichert. Es gibt keinen Server und keine Cloud.
+          Einstellungen werden nur lokal auf diesem Gerät gespeichert. Es gibt keinen Server und keine Cloud.
         </p>
       </header>
 
@@ -280,8 +284,8 @@ export function SettingsScreen() {
       <section className="clay-card space-y-3 px-5 py-4">
         <h2 className="text-lg font-bold">Daten</h2>
         <p className="text-sm text-ink-soft">
-          Vokabeln, getippte Antworten und Handschrift liegen in der lokalen Datenbank dieses Browsers.
-          Beim Löschen der Websitedaten verschwinden sie ebenfalls.
+          Vokabeln, getippte Antworten und Handschrift liegen in der lokalen Datenbank auf diesem
+          Gerät. Beim Löschen der App- bzw. Websitedaten verschwinden sie ebenfalls.
         </p>
         <p className="text-xs leading-relaxed text-muted">
           Eine Sicherung enthält Vokabeln, Lernfortschritt und Antworten. KI-Schlüssel, PIN und

@@ -66,19 +66,34 @@ PWA-Installation/Service Worker braucht es HTTPS.
 
 Die Android-Version ist ein Capacitor-8-Projekt im Ordner `android/`. Die Web-App wird beim Sync
 nach `android/app/src/main/assets/public` kopiert und in einer WebView ausgeführt.
+Veröffentlichte APKs stehen unter
+[GitHub Releases](https://github.com/MrDoe/Vokabelfuchs-Android/releases).
 
 ```bash
-npm run android:sync   # Web-Build + cap sync android
-npm run android:build  # Debug-APK bauen
-npm run android:run    # auf angeschlossenem Gerät/Emulator installieren und starten
-npm run android:open   # Android-Projekt in Android Studio öffnen
+npm run android:sync    # Web-Build + cap sync android
+npm run android:build   # Debug-APK bauen
+npm run android:release # signierte Release-APK bauen
+npm run android:run     # auf angeschlossenem Gerät/Emulator installieren und starten
+npm run android:open    # Android-Projekt in Android Studio öffnen
 ```
 
 Das Debug-APK liegt danach unter `android/app/build/outputs/apk/debug/app-debug.apk` und lässt
-sich mit `adb install -r android/app/build/outputs/apk/debug/app-debug.apk` installieren. Das
-Debug-APK ist nur zum Testen gedacht; für eine Veröffentlichung braucht es einen eigenen
-Release-Keystore und einen Release-Build (`node scripts/android.mjs assembleRelease` nach
-Signatur-Konfiguration in `android/app/build.gradle`).
+sich mit `adb install -r android/app/build/outputs/apk/debug/app-debug.apk` installieren.
+
+Für eine signierte Release-APK wird einmalig ein Keystore außerhalb der Versionskontrolle angelegt
+und in `android/keystore.properties` referenziert (beide Dateien sind gitignored und dürfen nie
+committet werden):
+
+```properties
+storeFile=keystores/vokabelfuchs-release.jks
+storePassword=…
+keyAlias=vokabelfuchs
+keyPassword=…
+```
+
+`npm run android:release` baut dann `android/app/build/outputs/apk/release/app-release.apk`. Den
+Keystore und die Passwörter sicher aufbewahren: ohne sie sind später keine App-Updates für bereits
+installierte Versionen möglich.
 
 Auf Android gilt:
 
@@ -149,6 +164,7 @@ npm run typecheck     # tsc --noEmit
 npm run check         # Typecheck + Lint + Tests
 npm run android:sync  # Web-Build + Capacitor-Sync
 npm run android:build # Debug-APK bauen
+npm run android:release # Signierte Release-APK bauen
 npm run android:run   # Android-App auf Gerät/Emulator starten
 npm run android:open  # Android-Projekt in Android Studio öffnen
 ```

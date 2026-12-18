@@ -337,7 +337,7 @@ export function SettingsScreen() {
           Vokabeln per Vision-KI lesen oder manuell anlegen und die englische Übersetzung mit Tastatur,
           Stift oder Finger schreiben.
         </p>
-        <p className="text-xs text-muted">Version 0.1.0 · keine Cloud · keine Werbung</p>
+        <p className="text-xs text-muted">Version 0.1.1 · keine Cloud · keine Werbung</p>
         <div className="flex items-start gap-2 rounded-2xl bg-secondary-soft/60 p-3 text-xs text-warning">
           <WarningCircle size={18} className="mt-0.5 shrink-0" weight="fill" />
           <p>

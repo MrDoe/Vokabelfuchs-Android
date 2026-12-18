@@ -31,6 +31,11 @@ export interface ProviderPreset {
 const OPENCODE_DIRECT_BASE = 'https://opencode.ai/inference/openai/v1'
 const NVIDIA_DIRECT_BASE = 'https://integrate.api.nvidia.com/v1'
 const NVIDIA_MODEL = 'nvidia/nemotron-3.5-super-vl-120b-a12b'
+const CLOUDFLARE_DIRECT_BASE = 'https://api.cloudflare.com/client/v4/accounts/ACCOUNT_ID/ai/v1'
+const CLOUDFLARE_MODEL = '@cf/google/gemma-4-26b-a4b-it'
+const OPENROUTER_FREE_VISION_MODEL = 'google/gemma-4-26b-a4b-it:free'
+const GOOGLE_OPENAI_BASE = 'https://generativelanguage.googleapis.com/v1beta/openai'
+const GOOGLE_OPENAI_MODEL = 'gemini-3.5-flash-lite'
 
 export function providerPresets(native: boolean): ProviderPreset[] {
   const opencodeDirect = native
@@ -51,6 +56,15 @@ export function providerPresets(native: boolean): ProviderPreset[] {
         baseURL: 'http://localhost:8081/v1',
         apiKey: 'sk-vokabelfuchs-local',
       }
+  const cloudflareDirect = native
+    ? {
+        baseURL: CLOUDFLARE_DIRECT_BASE,
+        apiKey: '',
+      }
+    : {
+        baseURL: 'http://localhost:8081/v1',
+        apiKey: 'sk-vokabelfuchs-local',
+      }
 
   return [
     {
@@ -60,8 +74,12 @@ export function providerPresets(native: boolean): ProviderPreset[] {
     },
     {
       label: 'OpenRouter',
-      draft: { name: 'OpenRouter', baseURL: 'https://openrouter.ai/api/v1', model: 'openai/gpt-4o-mini' },
-      note: 'Viele Modelle mit einem Schlüssel',
+      draft: {
+        name: 'OpenRouter',
+        baseURL: 'https://openrouter.ai/api/v1',
+        model: OPENROUTER_FREE_VISION_MODEL,
+      },
+      note: 'Kostenloses Vision-Modell (Gemma 4 26B); 50 Requests/Tag, mit mindestens 10 $ Credits 1.000/Tag. Free-Modelle ggf. in den OpenRouter-Datenschutzeinstellungen freischalten.',
     },
     {
       label: 'Groq',
@@ -77,6 +95,30 @@ export function providerPresets(native: boolean): ProviderPreset[] {
       label: 'LM Studio',
       draft: { name: 'LM Studio', baseURL: 'http://192.168.1.10:1234/v1', model: 'local-model', apiKey: 'lmstudio' },
       note: 'Server im LAN starten und IP eintragen',
+    },
+    {
+      label: 'Google Gemini',
+      draft: {
+        name: 'Google Gemini',
+        baseURL: GOOGLE_OPENAI_BASE,
+        model: GOOGLE_OPENAI_MODEL,
+        jsonMode: false,
+        decisionEnabled: false,
+      },
+      note: 'Kostenloses Kontingent in Google AI Studio (Limits je Modell); Free-Tier-Inhalte werden laut Google zur Produktverbesserung genutzt. Alternativ z. B. gemini-3.8-flash.',
+    },
+    {
+      label: 'Cloudflare Workers AI',
+      draft: {
+        name: 'Cloudflare Workers AI',
+        ...cloudflareDirect,
+        model: CLOUDFLARE_MODEL,
+        decisionEnabled: false,
+      },
+      note: native
+        ? 'Kostenlos bis 10.000 Neurons/Tag. ACCOUNT_ID in der Base-URL durch die Cloudflare-Account-ID ersetzen; API-Token mit Workers AI Read/Edit eintragen.'
+        : 'Cloudflare erlaubt kein CORS im Browser: in .env OPENCODE_BASE=https://api.cloudflare.com/client/v4/accounts/ACCOUNT_ID/ai/v1 und OPENCODE_API_KEY=<Cloudflare-Token> setzen, dann dev:lan starten.',
+      useOriginProxy: !native,
     },
     {
       label: 'OpenCode',

@@ -375,13 +375,25 @@ export async function testConnection(
       }
     }
 
-    // Some gateways do not expose /models. Try a tiny chat request instead.
-    const reply = await chatCompletion(
-      { ...profile, temperature: 0 },
-      [{ role: 'user', content: 'Antworte nur mit dem Wort OK.' }],
-      { maxTokens: 8, timeoutMs: 30_000 },
-    )
-    return { ok: true, message: `Verbindung steht. Modell antwortet: „${reply.slice(0, 40)}"` }
+    // Some gateways (e.g. Cloudflare and Gemini) do not expose /models. Try a
+    // small chat request instead. Thinking models may spend the tiny budget
+    // before answering, so a 2xx reply cut off by the probe still counts.
+    try {
+      const reply = await chatCompletion(
+        { ...profile, temperature: 0, jsonMode: false, reasoningEffort: undefined },
+        [{ role: 'user', content: 'Antworte nur mit dem Wort OK.' }],
+        { maxTokens: 512, timeoutMs: 30_000 },
+      )
+      return { ok: true, message: `Verbindung steht. Modell antwortet: „${reply.slice(0, 40)}"` }
+    } catch (error) {
+      if (
+        error instanceof AiError &&
+        (error.code === 'truncated' || error.code === 'empty')
+      ) {
+        return { ok: true, message: 'Verbindung steht. Das Modell hat geantwortet (Testantwort begrenzt).' }
+      }
+      throw error
+    }
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') {
       return { ok: false, message: 'Zeitüberschreitung. Bitte URL und Netzwerk prüfen.' }

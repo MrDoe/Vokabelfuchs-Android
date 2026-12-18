@@ -150,6 +150,26 @@ normal weiter, nur der OpenCode-Preset bleibt dann unerreichbar.
 
 Für Produktion muss der Reverse Proxy `/opencode/*` auf den lokalen Proxy weiterleiten.
 
+### Freie Vision-Presets
+
+Für den Seiten-Scan gibt es Presets mit kostenlosen, bildfähigen Modellen:
+
+- **Cloudflare Workers AI** (`@cf/google/gemma-4-26b-a4b-it`): 10.000 Neurons/Tag kostenlos.
+  In der Android-App die `ACCOUNT_ID` in der Base-URL ersetzen und einen Cloudflare-API-Token mit
+  `Workers AI – Read/Edit` eintragen. Im Browser läuft der Preset über den lokalen Proxy:
+  `OPENCODE_BASE=https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/ai/v1` und
+  `OPENCODE_API_KEY=<Cloudflare-Token>` in `.env` setzen.
+- **OpenRouter** (`google/gemma-4-26b-a4b-it:free`): 50 Requests/Tag, mit mindestens 10 $ Credits
+  1.000 Requests/Tag. Free-Modelle gegebenenfalls in den OpenRouter-Datenschutzeinstellungen
+  freischalten.
+- **Google Gemini** (`gemini-3.5-flash-lite`): OpenAI-kompatibler Endpunkt
+  `https://generativelanguage.googleapis.com/v1beta/openai`, API-Key aus Google AI Studio. Das
+  kostenlose Kontingent ist modellabhängig; Inhalte des Free Tiers nutzt Google laut eigenen
+  Angaben zur Produktverbesserung.
+
+Der Verbindungstest nutzt bei Anbietern ohne `/models`-Endpunkt eine kleine Chat-Anfrage statt
+nur die Modellliste zu prüfen.
+
 ## Befehle
 
 ```bash

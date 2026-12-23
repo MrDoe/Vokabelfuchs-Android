@@ -76,7 +76,7 @@ export async function scanVocabPage(
     throw new AiError('Bitte lege zuerst in der KI-Anbindung einen Anbieter an.')
   }
   const messages = scanMessages(prepared.dataUrl)
-  const options = { maxTokens: 2500, timeoutMs: 120_000, retries: 1, temperature: 0 }
+  const options = { timeoutMs: 120_000, retries: 1, temperature: 0 }
 
   onProgress?.('Die KI liest die Seite …')
   let raw: string

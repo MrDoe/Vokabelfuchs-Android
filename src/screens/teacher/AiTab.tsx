@@ -510,15 +510,15 @@ export function AiTab() {
                 min={1024}
                 step={1024}
                 className="field text-sm"
-                placeholder="automatisch"
+                placeholder="Modell-Standard"
                 value={draft.maxOutputTokens}
                 onChange={(event) =>
                   setDraft({ ...draft, maxOutputTokens: event.target.value })
                 }
               />
               <span className="mt-1 block text-xs text-muted">
-                Leer lässt die App das Budget pro Teilschritt automatisch berechnen. Reasoning-Modelle
-                brauchen deutlich mehr, weil Denk-Tokens mitzählen.
+                Leer verwendet das Standardlimit des Modells. Reasoning-Modelle brauchen ggf. mehr
+                Tokens, weil Denk-Tokens mitzählen.
               </span>
             </label>
             <label className="block">

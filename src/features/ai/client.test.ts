@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ProviderProfile } from '../../lib/types'
-import { testConnection } from './client'
+import { chatCompletion, testConnection } from './client'
 
 function profile(overrides: Partial<ProviderProfile> = {}): ProviderProfile {
   return {
@@ -67,5 +67,46 @@ describe('testConnection', () => {
 
     expect(result).toMatchObject({ ok: true })
     expect(result.message).toContain('begrenzt')
+  })
+})
+
+describe('chatCompletion token limits', () => {
+  function stubChat(calls: Array<{ url: string; init?: RequestInit }>) {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+        calls.push({ url: String(url), init })
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content: 'OK' }, finish_reason: 'stop' }] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }),
+    )
+  }
+
+  it('omits the token field when no cap is configured', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = []
+    stubChat(calls)
+
+    await chatCompletion(
+      profile({ maxOutputTokens: undefined, reasoningEffort: undefined }),
+      [{ role: 'user', content: 'OK' }],
+    )
+
+    const body = JSON.parse(String(calls[0].init?.body))
+    expect(body).not.toHaveProperty('max_tokens')
+    expect(body).not.toHaveProperty('max_completion_tokens')
+  })
+
+  it('uses the provider cap and honors a per-call override', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = []
+    stubChat(calls)
+    const provider = profile({ maxOutputTokens: 7000, reasoningEffort: undefined })
+
+    await chatCompletion(provider, [{ role: 'user', content: 'OK' }])
+    await chatCompletion(provider, [{ role: 'user', content: 'OK' }], { maxTokens: 512 })
+
+    expect(JSON.parse(String(calls[0].init?.body)).max_tokens).toBe(7000)
+    expect(JSON.parse(String(calls[1].init?.body)).max_tokens).toBe(512)
   })
 })

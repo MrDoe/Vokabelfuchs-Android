@@ -148,6 +148,7 @@ async function requestChatCompletion(
   const timeoutMs = options.timeoutMs ?? 120_000
   const selectedParam = outputTokenParamFor(profile)
   const alternateParam = selectedParam === 'max_tokens' ? 'max_completion_tokens' : 'max_tokens'
+  const maxTokens = options.maxTokens ?? profile.maxOutputTokens
   const send = (param: typeof selectedParam) =>
     fetchWithTimeout(
       `${base}/chat/completions`,
@@ -158,7 +159,7 @@ async function requestChatCompletion(
           model: profile.model,
           messages,
           temperature: options.temperature ?? profile.temperature,
-          [param]: options.maxTokens,
+          [param]: maxTokens,
           stream: false,
           ...(profile.jsonMode ? { response_format: { type: 'json_object' } } : {}),
           ...(profile.reasoningEffort
@@ -176,7 +177,7 @@ async function requestChatCompletion(
     // Some gateways only accept one of the two output-token field names.
     // A 400 is cheap to retry with the alternate name; anything else is a
     // real error and falls through to the normal status handling below.
-    if (response.status === 400 && options.maxTokens != null) {
+    if (response.status === 400 && maxTokens != null) {
       detailOverride = await readError(response)
       response = await send(alternateParam)
       detailOverride = undefined

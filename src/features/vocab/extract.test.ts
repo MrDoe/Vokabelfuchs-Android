@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ProviderProfile } from '../../lib/types'
-import type { ChatMessage } from '../ai/client'
+import type { ChatMessage, ChatOptions } from '../ai/client'
 
 const harness = vi.hoisted(() => ({
   provider: undefined as unknown as ProviderProfile,
-  calls: [] as Array<{ profile: ProviderProfile; messages: ChatMessage[] }>,
+  calls: [] as Array<{ profile: ProviderProfile; messages: ChatMessage[]; options: ChatOptions }>,
   reply: '',
 }))
 
@@ -25,8 +25,8 @@ vi.mock('../ai/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../ai/client')>()
   return {
     ...actual,
-    chatCompletion: vi.fn(async (profile: ProviderProfile, messages: ChatMessage[]) => {
-      harness.calls.push({ profile, messages })
+    chatCompletion: vi.fn(async (profile: ProviderProfile, messages: ChatMessage[], options: ChatOptions = {}) => {
+      harness.calls.push({ profile, messages, options })
       return harness.reply
     }),
   }
@@ -67,5 +67,14 @@ describe('scanVocabPage', () => {
     expect(harness.calls).toHaveLength(1)
     expect(harness.calls[0].profile).toBe(harness.provider)
     expect(harness.calls[0].profile.model).toBe('hy4-flash-free')
+    expect(harness.calls[0].options).not.toHaveProperty('maxTokens')
+  })
+
+  it('leaves the provider token cap to the AI client', async () => {
+    harness.provider.maxOutputTokens = 7000
+
+    await scanVocabPage(new File(['x'], 'page.jpg', { type: 'image/jpeg' }))
+
+    expect(harness.calls[0].options).not.toHaveProperty('maxTokens')
   })
 })
